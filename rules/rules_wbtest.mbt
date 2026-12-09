@@ -122,3 +122,44 @@ test "is_placeholder" {
   assert_false(is_placeholder("fake-demo-key-0123456789abcdef"))
   assert_false(is_placeholder("8080"))
 }
+
+///|
+test "secret-looking value under plain key is ENV110 and masked" {
+  // Obviously fictional values: only the prefix shape is real.
+  for
+    v in [
+      "sk-FAKEFAKEFAKEFAKE0000", "ghp_FAKEFAKEFAKEFAKE0000", "github_pat_FAKEFAKEFAKE0000",
+      "AKIAFAKEFAKEFAKE0000", "xoxb-FAKEFAKEFAKE0000", "glpat-FAKEFAKEFAKE0000",
+    ] {
+    let diags = check([entry("AUTH_VALUE", v, 2)], [entry("AUTH_VALUE", "x", 1)])
+    @test.assert_eq(codes(diags), ["ENV110"])
+    @test.assert_eq(diags[0].severity, "warning")
+    assert_false(diags[0].message.contains(v))
+    assert_false(diags[0].message.contains("FAKE"))
+  }
+}
+
+///|
+test "PEM private key value is ENV110" {
+  let v = "-----BEGIN FAKE PRIVATE KEY-----"
+  let diags = check([entry("CERT_DATA", v, 1)], [entry("CERT_DATA", "x", 1)])
+  assert_true(codes(diags).contains("ENV110"))
+  assert_false(diags[0].message.contains("BEGIN"))
+}
+
+///|
+test "secret_value_kind rejects lookalikes" {
+  assert_true(secret_value_kind("sk-short") is None)
+  assert_true(secret_value_kind("sk- has spaces in it here") is None)
+  assert_true(secret_value_kind("AKIA123") is None)
+  assert_true(secret_value_kind("hello-world-this-is-fine") is None)
+  assert_true(secret_value_kind("ghp_FAKEFAKEFAKEFAKE0000") is Some(_))
+}
+
+///|
+test "ENV110 replaces ENV107 for credential-shaped secret" {
+  let diags = check([entry("API_KEY", "sk-FAKEFAKEFAKEFAKE0000", 1)], [
+    entry("API_KEY", "x", 1),
+  ])
+  @test.assert_eq(codes(diags), ["ENV110"])
+}

@@ -61,6 +61,89 @@ pub fn is_placeholder(value : String) -> Bool {
 }
 
 ///|
+fn starts_with(value : String, prefix : String) -> Bool {
+  let v = value.to_array()
+  let p = prefix.to_array()
+  if v.length() < p.length() {
+    return false
+  }
+  for i in 0..<p.length() {
+    if v[i] != p[i] {
+      return false
+    }
+  }
+  true
+}
+
+///|
+fn suffix_is_token_like(value : String, prefix_len : Int32) -> Bool {
+  let chars = value.to_array()
+  if chars.length() - prefix_len < 10 {
+    return false
+  }
+  for i in prefix_len..<chars.length() {
+    let c = chars[i]
+    if !(c.is_ascii_alphabetic() ||
+      c.is_ascii_digit() ||
+      c == '-' ||
+      c == '_' ||
+      c == '.') {
+      return false
+    }
+  }
+  true
+}
+
+///|
+/// Recognise values that look like real credentials by their format,
+/// regardless of the key name. Returns a human-readable credential
+/// kind, or None. Only well-known provider prefixes are matched and
+/// the remainder must look token-like, to keep false positives low.
+/// The value itself is never included in any diagnostic.
+pub fn secret_value_kind(value : String) -> String? {
+  let prefixes : Array[(String, String)] = [
+    ("sk-proj-", "OpenAI 风格 API 密钥"),
+    ("sk-ant-", "Anthropic 风格 API 密钥"),
+    ("sk-", "sk- 前缀 API 密钥"),
+    ("ghp_", "GitHub 个人访问令牌"),
+    ("gho_", "GitHub OAuth 令牌"),
+    ("ghu_", "GitHub 用户令牌"),
+    ("ghs_", "GitHub 服务端令牌"),
+    ("ghr_", "GitHub 刷新令牌"),
+    ("github_pat_", "GitHub 细粒度令牌"),
+    ("glpat-", "GitLab 个人访问令牌"),
+    ("xoxb-", "Slack 机器人令牌"),
+    ("xoxp-", "Slack 用户令牌"),
+    ("AIza", "Google API 密钥"),
+    ("npm_", "npm 访问令牌"),
+  ]
+  for (prefix, kind) in prefixes {
+    if starts_with(value, prefix) &&
+      suffix_is_token_like(value, prefix.to_array().length()) {
+      return Some(kind)
+    }
+  }
+  // AWS access key id: AKIA followed by 16 upper-case/digit chars.
+  let chars = value.to_array()
+  if chars.length() == 20 && starts_with(value, "AKIA") {
+    let mut ok = true
+    for i in 4..<20 {
+      let c = chars[i]
+      if !(c.is_ascii_digit() || (c >= 'A' && c <= 'Z')) {
+        ok = false
+      }
+    }
+    if ok {
+      return Some("AWS 访问密钥 ID")
+    }
+  }
+  if starts_with(value, "-----BEGIN") && value.contains("PRIVATE KEY-----") {
+    return Some("PEM 私钥")
+  }
+  None
+}
+
+///|
 fn diag(
   code : String,
   severity : String,
@@ -178,6 +261,19 @@ pub fn check(
           e.key,
           "值看起来还是占位符 " + mask_value(e.value),
           "换成真实值，不要把模板占位符带到运行环境",
+        ),
+      )
+    } else if secret_value_kind(e.value) is Some(kind) {
+      // ENV110: value format looks like a real credential, even if
+      // the key name gives nothing away. Masked, never echoed.
+      out.push(
+        diag(
+          "ENV110",
+          "warning",
+          e.line,
+          e.key,
+          "值看起来像真实凭据（" + kind + "）" + mask_value(e.value),
+          "确认这是有意放在 .env 里的；不要提交到仓库、截图或贴到日志里",
         ),
       )
     } else if is_secret_key(e.key) {

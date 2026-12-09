@@ -14,6 +14,8 @@ pub fn is_secret_key(String) -> Bool
 
 pub fn mask_value(String) -> String
 
+pub fn secret_value_kind(String) -> String?
+
 // Errors
 
 // Types and methods
