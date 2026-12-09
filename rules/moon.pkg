@@ -1,0 +1,7 @@
+import {
+  "a2501016289-afk/envguard-mbt/parser",
+}
+
+import {
+  "moonbitlang/core/test",
+} for "wbtest"

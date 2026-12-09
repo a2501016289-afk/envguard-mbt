@@ -1,0 +1,23 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "a2501016289-afk/envguard-mbt/rules"
+
+import {
+  "a2501016289-afk/envguard-mbt/parser",
+}
+
+// Values
+pub fn check(Array[@parser.Entry], Array[@parser.Entry]) -> Array[@parser.Diagnostic]
+
+pub fn is_placeholder(String) -> Bool
+
+pub fn is_secret_key(String) -> Bool
+
+pub fn mask_value(String) -> String
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits
