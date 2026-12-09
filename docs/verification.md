@@ -96,3 +96,44 @@ CI：新增 `.github/workflows/ci.yml`（官方脚本装工具链，
 跑 check/fmt/test，并用真实路径审计 examples 断言退出码）
 与 `docs/ci.md`；workflow 本身未在 GitHub 上实际运行，
 其命令均已在本地逐条验证。
+
+## 增量验证：ENV111 / CLI 子命令 / BOM / 测试扩充
+
+验证日期：2026-12-10（Asia/Shanghai），工具链同上（moon 0.1.20261207）。
+
+本轮实现：ENV111 模板防泄密（错误级）、ENV102 多余键去重、
+is_secret_key 分段匹配并补 AUTH/JWT/COOKIE/CERT/SIGNING/WEBHOOK/DSN
+（AUTHOR、MONKEY 不误报）、ENV110 补连接串明文密码与 ASIA 前缀
+（gho_ 此前已覆盖）、parser UTF-8 BOM 兼容、JSON 报告加
+schema_version、CLI 子命令 check/gen-example/demo 与 --allow-warnings
+（旧参数形式兼容，parse_args 纯函数单测）、generate_example
+占位符 your_<lowercase_key> 与连接串脱敏、布尔/数字示例保留。
+
+```text
+moon check        -> Finished, exit=0
+moon fmt --check  -> Finished, exit=0
+moon test         -> Total tests: 85, passed: 85, failed: 0
+  （原 50 + 新增 35：parser 4、rules 10、report 7、CLI 参数解析 14）
+
+moon run cmd/main -- check examples/broken.env examples/.env.example
+  -> 错误 6 · 警告 5，exit=1
+moon run cmd/main -- check examples/fixed.env examples/.env.example
+  -> 错误 0 · 警告 0 · 提示 2，exit=0
+moon run cmd/main -- gen-example examples/fixed.env
+  -> APP_PORT=8080、DEBUG=false 保留，密钥类键为 your_<键名> 占位符，
+     输出不含任何虚构密钥原文，exit=0
+moon run cmd/main -- demo --fixed --json
+  -> {"schema_version":1,"passed":true,...}，exit=0
+纯警告样本 check -> exit=1；加 --allow-warnings -> exit=0
+旧形式（直接传两路径 / --gen-template）-> exit=0，保持兼容
+moon run cmd/main -- check no-such.env -> 读不到文件，exit=2
+moon run cmd/main -- --help -> 用法说明，exit=0
+
+moon build --target native -> Finished, exit=0
+  产物 _build/native/debug/build/cmd/main/main.exe
+  直接运行 main.exe check examples/fixed.env examples/.env.example
+  -> 检查通过，exit=0
+```
+
+注：`.github/workflows/ci.yml` 本地保留；GitHub App 无 workflows
+写权限，未推送该文件。

@@ -13,26 +13,29 @@
 需要 MoonBit 工具链（`moon` 命令）。安装方式见 [MoonBit 官网下载页](https://www.moonbitlang.com/download)。
 
 ```bash
-# 检查你自己的真实文件：第一个参数是 .env，第二个是模板
-moon run cmd/main -- .env .env.example
-moon run cmd/main -- .env .env.example --json   # JSON 报告，适合 CI
+# 检查你自己的真实文件（不传路径默认 .env 与 .env.example）
+moon run cmd/main -- check .env .env.example
+moon run cmd/main -- check .env .env.example --json            # JSON 报告，适合 CI
+moon run cmd/main -- check .env .env.example --allow-warnings  # 只有错误才算未通过
 
-# 从现有 .env 生成脱敏模板（只保留键名，值全是占位符）
-moon run cmd/main -- --gen-template .env > .env.example
+# 从现有 .env 生成脱敏模板（密钥类键变成 your_<键名>，布尔/数字示例保留）
+moon run cmd/main -- gen-example .env > .env.example
 
 # 内置示例演示：一份故意写错的配置（退出码 1）
-moon run cmd/main
+moon run cmd/main -- demo
 # 修正后的示例（退出码 0）
-moon run cmd/main -- --fixed
+moon run cmd/main -- demo --fixed
 
 # 类型检查与测试
 moon check
 moon test
 ```
 
+旧参数形式仍兼容：直接传两个路径（`moon run cmd/main -- .env .env.example`）、`--gen-template <env文件>`、`--fixed`。
+
 退出码：`0` 检查通过，`1` 检查未通过，`2` 用法或读文件错误。CI 集成示例见 `docs/ci.md` 与 `.github/workflows/ci.yml`。
 
-示例文件在 `examples/` 目录：`.env.example` 是模板，`broken.env` 是故意写错的配置，`fixed.env` 是修正后的配置，全部为虚构值。可以直接用真实文件路径审计它们：`moon run cmd/main -- examples/broken.env examples/.env.example`；不带路径时运行内嵌的同一份示例。
+示例文件在 `examples/` 目录：`.env.example` 是模板，`broken.env` 是故意写错的配置，`fixed.env` 是修正后的配置，全部为虚构值。可以直接用真实文件路径审计它们：`moon run cmd/main -- check examples/broken.env examples/.env.example`。
 
 ### 示例输出（broken）
 
@@ -94,18 +97,19 @@ EnvGuard-MBT 配置体检报告
 | ENV107 | 提示 | 密钥类键已设置（只显示掩码与长度，提醒不要提交/截图） |
 | ENV108 | 警告 | 无引号值里包含空格 |
 | ENV109 | 警告 | 键名不是全大写下划线风格 |
-| ENV110 | 警告 | 值本身像真实凭据（`sk-`、`ghp_`、`github_pat_`、`AKIA…`、`xoxb-`、PEM 私钥等前缀格式），即使键名普通也报警，只显示掩码与长度 |
+| ENV110 | 警告 | 值本身像真实凭据（`sk-`、`ghp_`、`gho_`、`github_pat_`、`AKIA…`/`ASIA…`、`xoxb-`、PEM 私钥、连接串明文密码等格式），即使键名普通也报警，只显示掩码与长度 |
+| ENV111 | 错误 | 模板 `.env.example` 本身疑似包含真实凭据（同 ENV110 的指纹识别），模板是要提交到仓库的，命中即阻断，只显示掩码与长度 |
 
-密钥类键的判定：键名包含 `KEY`、`TOKEN`、`SECRET`、`PASSWORD`、`PASSWD`、`PRIVATE` 或 `CREDENTIAL`（不区分大小写）。ENV110 不看键名、看值的格式：匹配已知服务商凭据前缀且余下部分像令牌时报警。
+密钥类键的判定：按下划线分段匹配 `KEY`、`AUTH`、`JWT`、`CERT`、`DSN`、`TOKEN`、`SECRET`、`PASSWORD`、`PASSWD`、`PRIVATE`、`CREDENTIAL`、`COOKIE`、`SIGNING`、`WEBHOOK`（不区分大小写），短关键词须是完整分段，所以 `AUTHOR`、`MONKEY` 不会误报。ENV110/ENV111 不看键名、看值的格式：匹配已知服务商凭据前缀、连接串明文密码等指纹时报警。
 
 ## 架构
 
 核心逻辑是纯函数，不依赖文件系统，方便测试和复用：
 
-- `parser/` — dotenv 子集解析：空行、`#` 注释、可选 `export` 前缀、`KEY=VALUE`、单/双引号值（双引号支持 `\n` `\t` `\"` `\\` 转义）、行内注释；保留行号与顺序，坏行给出诊断而不是整份失败。
+- `parser/` — dotenv 子集解析：空行、`#` 注释、可选 `export` 前缀、`KEY=VALUE`、单/双引号值（双引号支持 `\n` `\t` `\"` `\\` 转义）、行内注释、UTF-8 BOM 兼容；保留行号与顺序，坏行给出诊断而不是整份失败。
 - `rules/` — 对比模板与值检查：缺失/多余/重复/空值/占位符/密钥卫生/格式建议；提供 `mask_value` 掩码函数。
-- `report/` — 中文文本报告、JSON 报告、一键入口 `audit(env_text, template_text)`，以及脱敏模板生成 `generate_template(env_text)`。
-- `cmd/main/` — 薄入口：用标准库 `moonbitlang/core/async/fs` 读取真实文件路径，或运行内置示例；支持 `--json`、`--gen-template`、`--fixed`、`--help`。
+- `report/` — 中文文本报告、JSON 报告（带 `schema_version`）、一键入口 `audit(env_text, template_text)`，以及脱敏模板生成 `generate_example(env_text)`（别名 `generate_template`）。
+- `cmd/main/` — 薄入口：用标准库 `moonbitlang/core/async/fs` 读取真实文件路径，或运行内置示例；子命令 `check` / `gen-example` / `demo`，参数解析是可单测的纯函数 `parse_args`，旧参数形式兼容。
 
 只使用 MoonBit 标准库，无第三方依赖。原创实现，未移植任何现有 dotenv 库代码。
 
@@ -115,7 +119,7 @@ EnvGuard-MBT 配置体检报告
 moon test
 ```
 
-50 个测试覆盖解析（引号、转义、注释、CRLF、坏行诊断）、每条规则（含 ENV110 凭据特征识别）、掩码不泄露、脱敏模板生成、JSON 结构与示例端到端结果。验证记录见 `docs/verification.md`。
+85 个测试覆盖解析（引号、转义、注释、CRLF、BOM、空文件、坏行诊断）、每条规则（含 ENV110 凭据指纹与连接串密码、ENV111 模板防泄密、ENV102 去重）、掩码不泄露、脱敏模板生成防泄露、JSON 结构、CLI 参数解析与示例端到端结果。验证记录见 `docs/verification.md`。
 
 ## 已知限制
 
