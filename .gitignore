@@ -1,0 +1,15 @@
+# MoonBit build artifacts
+_build/
+.mooncakes/
+
+# Local config: never commit real env files.
+# The fictional examples under examples/ are whitelisted below.
+.env
+.env.*
+!examples/.env.example
+!examples/broken.env
+!examples/fixed.env
+
+# OS / editor noise
+.DS_Store
+*.swp

@@ -1,0 +1,42 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "a2501016289-afk/envguard-mbt/parser"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn is_valid_key(String) -> Bool
+
+pub fn parse(String) -> ParseResult
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct Diagnostic {
+  code : String
+  severity : String
+  line : Int32
+  key : String
+  message : String
+  suggestion : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Entry {
+  key : String
+  value : String
+  line : Int32
+  quoted : Bool
+}
+
+#derive(@debug.Debug)
+pub(all) struct ParseResult {
+  entries : Array[Entry]
+  diagnostics : Array[Diagnostic]
+}
+
+// Type aliases
+
+// Traits
