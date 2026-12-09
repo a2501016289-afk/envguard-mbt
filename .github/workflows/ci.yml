@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install MoonBit toolchain
+        run: |
+          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+      - name: Type check
+        run: moon check
+      - name: Format check
+        run: moon fmt --check
+      - name: Tests
+        run: moon test
+      - name: Audit fixed example (must pass)
+        run: moon run cmd/main -- examples/fixed.env examples/.env.example
+      - name: Audit broken example (must fail with exit 1)
+        run: |
+          set +e
+          moon run cmd/main -- examples/broken.env examples/.env.example --json
+          code=$?
+          if [ "$code" -ne 1 ]; then
+            echo "expected exit 1, got $code"
+            exit 1
+          fi
+      - name: Generate redacted template (smoke test)
+        run: moon run cmd/main -- --gen-template examples/fixed.env
