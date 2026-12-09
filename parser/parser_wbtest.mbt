@@ -155,3 +155,32 @@ test "diagnostics never echo the raw value" {
     assert_false(d.suggestion.contains("fake-secret"))
   }
 }
+
+///|
+test "UTF-8 BOM before first key is stripped" {
+  let r = parse("\u{feff}APP_PORT=8080\nDEBUG=false\n")
+  @test.assert_eq(r.entries.length(), 2)
+  @test.assert_eq(r.entries[0].key, "APP_PORT")
+  @test.assert_eq(r.diagnostics.length(), 0)
+}
+
+///|
+test "UTF-8 BOM before comment is stripped" {
+  let r = parse("\u{feff}# comment\nA=1\n")
+  @test.assert_eq(r.entries.length(), 1)
+  @test.assert_eq(r.diagnostics.length(), 0)
+}
+
+///|
+test "empty file parses to nothing" {
+  let r = parse("")
+  @test.assert_eq(r.entries.length(), 0)
+  @test.assert_eq(r.diagnostics.length(), 0)
+}
+
+///|
+test "comment-only file parses to nothing" {
+  let r = parse("# only\n# comments\n\n")
+  @test.assert_eq(r.entries.length(), 0)
+  @test.assert_eq(r.diagnostics.length(), 0)
+}

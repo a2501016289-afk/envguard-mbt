@@ -216,7 +216,15 @@ fn parse_value(
 pub fn parse(text : String) -> ParseResult {
   let entries : Array[Entry] = []
   let diagnostics : Array[Diagnostic] = []
-  let lines = split_lines(text)
+  // Tolerate a UTF-8 BOM (common when .env is saved by Windows
+  // editors); without this the first key would fail ENV002.
+  let text_chars = text.to_array()
+  let body = if text_chars.length() > 0 && text_chars[0] == '\u{feff}' {
+    chars_to_string(slice_chars(text_chars, 1, text_chars.length()))
+  } else {
+    text
+  }
+  let lines = split_lines(body)
   for idx in 0..<lines.length() {
     let line_no = idx + 1
     let chars = trim_chars(lines[idx].to_array())
