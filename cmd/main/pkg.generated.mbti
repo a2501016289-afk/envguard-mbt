@@ -1,11 +1,26 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "a2501016289-afk/envguard-mbt/cmd/main"
 
+import {
+  "moonbitlang/core/debug",
+}
+
 // Values
+pub fn parse_args(Array[String]) -> CliAction
 
 // Errors
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct CliAction {
+  kind : String
+  env_path : String
+  template_path : String
+  json : Bool
+  allow_warnings : Bool
+  fixed : Bool
+  error : String
+}
 
 // Type aliases
 

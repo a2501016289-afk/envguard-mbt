@@ -4,6 +4,10 @@ import {
   "moonbitlang/core/async/fs",
 }
 
+import {
+  "moonbitlang/core/test",
+} for "wbtest"
+
 supported_targets = "-all+native"
 
 pkgtype(kind: "executable")
