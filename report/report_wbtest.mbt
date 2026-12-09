@@ -112,8 +112,8 @@ test "generate_template keeps keys, drops every value" {
   let env = "APP_NAME=demo\nAPI_KEY=fake-demo-key-0123456789\nAPP_NAME=again\nDEBUG=false\n"
   let tpl = generate_template(env)
   assert_true(tpl.contains("APP_NAME=<app_name>"))
-  assert_true(tpl.contains("API_KEY=your_api_key_here"))
-  assert_true(tpl.contains("DEBUG=<debug>"))
+  assert_true(tpl.contains("API_KEY=your_api_key"))
+  assert_true(tpl.contains("DEBUG=false"))
   assert_false(tpl.contains("fake-demo-key"))
   assert_false(tpl.contains("demo\n"))
   // Duplicate key appears once.
@@ -140,4 +140,75 @@ test "audit flags credential-shaped value under plain key" {
   assert_true(has_code(diags, "ENV110"))
   assert_false(render_text(diags).contains("FAKE"))
   assert_false(render_json(diags).contains("FAKE"))
+}
+
+///|
+test "json report carries schema_version" {
+  let json = render_json([])
+  assert_true(json.has_prefix("{\"schema_version\":1,"))
+  assert_true(json.contains("\"passed\":true"))
+}
+
+///|
+test "generate_example secret placeholder is your_lowercase_key" {
+  let tpl = generate_example("SESSION_SECRET=fake-demo-secret-0123456789\n")
+  assert_true(tpl.contains("SESSION_SECRET=your_session_secret"))
+  assert_false(tpl.contains("fake-demo-secret"))
+}
+
+///|
+test "generate_example redacts connection string entirely" {
+  let tpl = generate_example(
+    "DATABASE_URL=postgres://app:FAKEpass1234@db.internal/app\n",
+  )
+  assert_true(tpl.contains("DATABASE_URL=your_database_url"))
+  assert_false(tpl.contains("FAKEpass"))
+  assert_false(tpl.contains("db.internal"))
+  assert_false(tpl.contains("postgres"))
+}
+
+///|
+test "generate_example keeps safe boolean and number examples" {
+  let tpl = generate_example(
+    "DEBUG=true\nAPP_PORT=8080\nRATIO=0.5\nMODE=production\n",
+  )
+  assert_true(tpl.contains("DEBUG=true"))
+  assert_true(tpl.contains("APP_PORT=8080"))
+  assert_true(tpl.contains("RATIO=0.5"))
+  assert_true(tpl.contains("MODE=production"))
+}
+
+///|
+test "generate_example never emits any original sensitive substring" {
+  let env = "API_KEY=sk-FAKEFAKEFAKEFAKE0000\n" +
+    "PLAIN=ghp_FAKEFAKEFAKEFAKE0000\n" +
+    "DATABASE_URL=postgres://app:FAKEpass1234@db.internal/app\n" +
+    "SESSION_COOKIE=fake-cookie-value-987654321\n" +
+    "APP_NAME=internal-codename-xyz\n"
+  let tpl = generate_example(env)
+  for
+    leaked in [
+      "sk-FAKE", "ghp_FAKE", "FAKEpass", "db.internal", "fake-cookie-value", "internal-codename",
+      "987654321",
+    ] {
+    assert_false(tpl.contains(leaked))
+  }
+  assert_true(tpl.contains("PLAIN=your_plain"))
+}
+
+///|
+test "audit reports ENV111 for leaky template" {
+  let diags = audit(
+    "API_KEY=fake-demo-key-0123456789\n", "API_KEY=sk-FAKEFAKEFAKEFAKE0000\n",
+  )
+  assert_true(has_code(diags, "ENV111"))
+  assert_false(passed(diags))
+  assert_false(render_text(diags).contains("FAKE"))
+  assert_false(render_json(diags).contains("FAKE"))
+}
+
+///|
+test "audit empty and comment-only files pass" {
+  assert_true(passed(audit("", "")))
+  assert_true(passed(audit("# nothing here\n", "# template\n")))
 }

@@ -116,11 +116,11 @@ pub fn json_escape(s : String) -> String {
 
 ///|
 /// Machine-readable JSON report:
-/// `{"passed":bool,"summary":{...},"diagnostics":[...]}`.
+/// `{"schema_version":1,"passed":bool,"summary":{...},"diagnostics":[...]}`.
 pub fn render_json(diagnostics : Array[@parser.Diagnostic]) -> String {
   let sb = StringBuilder::StringBuilder()
   let (errors, warnings, infos) = count_by_severity(diagnostics)
-  sb.write_string("{\"passed\":")
+  sb.write_string("{\"schema_version\":1,\"passed\":")
   sb.write_string(if passed(diagnostics) { "true" } else { "false" })
   sb.write_string(",\"summary\":{\"errors\":")
   sb.write_string(errors.to_string())
@@ -153,10 +153,43 @@ pub fn render_json(diagnostics : Array[@parser.Diagnostic]) -> String {
 }
 
 ///|
+/// Values that are safe to keep as examples in a generated
+/// template: booleans, plain numbers and a few environment names.
+/// Anything else is replaced, so no real value can leak.
+fn is_safe_example_value(value : String) -> Bool {
+  let lower = value.to_lower()
+  for
+    v in [
+      "true", "false", "yes", "no", "on", "off", "development", "production", "staging",
+      "test", "local",
+    ] {
+    if lower == v {
+      return true
+    }
+  }
+  let chars = value.to_array()
+  if chars.length() == 0 || chars.length() > 10 {
+    return false
+  }
+  let mut digits = 0
+  for c in chars {
+    if c.is_ascii_digit() {
+      digits += 1
+    } else if c != '.' && c != '-' {
+      return false
+    }
+  }
+  digits > 0
+}
+
+///|
 /// Generate a shareable `.env.example` template from `.env` text:
-/// keeps each key once (first occurrence, original order) and
-/// replaces every value with a placeholder, so no real value --
-/// secret or otherwise -- can leak into the template.
+/// keeps each key once (first occurrence, original order).
+/// Secret-like keys and credential-shaped values become
+/// `your_<lowercase_key>`, connection strings become
+/// `<lowercase_key>` (host and password both dropped), safe
+/// boolean/number examples are kept, everything else becomes
+/// `<lowercase_key>`. No original sensitive value is emitted.
 pub fn generate_template(env_text : String) -> String {
   let result = @parser.parse(env_text)
   let sb = StringBuilder::StringBuilder()
@@ -175,14 +208,25 @@ pub fn generate_template(env_text : String) -> String {
       continue
     }
     seen.push(e.key)
-    sb.write_string(e.key)
-    if @rules.is_secret_key(e.key) {
-      sb.write_string("=your_" + e.key.to_lower() + "_here\n")
+    sb.write_string(e.key + "=")
+    if @rules.is_secret_key(e.key) ||
+      @rules.secret_value_kind(e.value) is Some(_) {
+      sb.write_string("your_" + e.key.to_lower() + "\n")
+    } else if e.value.contains("://") {
+      sb.write_string("<" + e.key.to_lower() + ">\n")
+    } else if is_safe_example_value(e.value) {
+      sb.write_string(e.value + "\n")
     } else {
-      sb.write_string("=<" + e.key.to_lower() + ">\n")
+      sb.write_string("<" + e.key.to_lower() + ">\n")
     }
   }
   sb.to_string()
+}
+
+///|
+/// Alias matching the CLI subcommand name `gen-example`.
+pub fn generate_example(env_text : String) -> String {
+  generate_template(env_text)
 }
 
 ///|
