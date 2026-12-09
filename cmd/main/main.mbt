@@ -1,12 +1,16 @@
 ///|
 /// EnvGuard-MBT demo entry point.
 ///
-/// The MVP core is a pure library (`parser` / `rules` / `report`);
-/// this thin main runs it on the built-in fictional examples that
-/// also live in `examples/`, so `moon run cmd/main` reproduces the
-/// README demo with no file access. Flags:
-///   --fixed   audit the fixed example instead of the broken one
-///   --json    print the JSON report instead of the text report
+/// The core is a pure library (`parser` / `rules` / `report`);
+/// this thin main either audits real files given as positional
+/// arguments or runs the built-in fictional examples that also
+/// live in `examples/`. Usage:
+///   moon run cmd/main -- <env-file> <template-file> [--json]
+///   moon run cmd/main -- --gen-template <env-file>
+///   moon run cmd/main [--fixed] [--json]   (built-in demo)
+/// File reading uses the standard library `moonbitlang/core/async/fs`.
+/// Exit codes: 0 = passed / template printed, 1 = audit failed,
+/// 2 = usage or file-read error.
 
 ///|
 const TEMPLATE : String =
@@ -44,19 +48,90 @@ const FIXED : String =
   #|
 
 ///|
-fn main {
+const USAGE : String =
+  #|用法：
+  #|  moon run cmd/main -- <env文件> <模板文件> [--json]
+  #|  moon run cmd/main -- --gen-template <env文件>
+  #|  moon run cmd/main [--fixed] [--json]   内置示例演示
+  #|退出码：0 检查通过，1 检查未通过，2 用法或读文件错误
+  #|
+
+///|
+async fn read_file(path : String) -> String? {
+  Some(@fs.read_text(path)) catch {
+    _ => None
+  }
+}
+
+///|
+async fn main {
   let args = @env.args()
   let mut use_fixed = false
   let mut use_json = false
-  for arg in args {
+  let mut gen_template = false
+  let paths : Array[String] = []
+  for i in 1..<args.length() {
+    let arg = args[i]
     if arg == "--fixed" {
       use_fixed = true
     } else if arg == "--json" {
       use_json = true
+    } else if arg == "--gen-template" {
+      gen_template = true
+    } else if arg == "--help" || arg == "-h" {
+      println(USAGE)
+      return
+    } else if arg.has_prefix("--") {
+      println("未知参数：" + arg + "\n" + USAGE)
+      @env.exit(2)
+    } else {
+      paths.push(arg)
     }
   }
-  let env_text = if use_fixed { FIXED } else { BROKEN }
-  let diagnostics = @report.audit(env_text, TEMPLATE)
+  if gen_template {
+    if paths.length() > 1 || use_json {
+      println(USAGE)
+      @env.exit(2)
+    }
+    let env_text = if paths.length() == 1 {
+      match read_file(paths[0]) {
+        Some(text) => text
+        None => {
+          println("读不到文件：" + paths[0])
+          @env.exit(2)
+        }
+      }
+    } else if use_fixed {
+      FIXED
+    } else {
+      BROKEN
+    }
+    println(@report.generate_template(env_text))
+    return
+  }
+  let (env_text, template_text) = if paths.length() == 0 {
+    (if use_fixed { FIXED } else { BROKEN }, TEMPLATE)
+  } else if paths.length() == 2 && !use_fixed {
+    let env_text = match read_file(paths[0]) {
+      Some(text) => text
+      None => {
+        println("读不到文件：" + paths[0])
+        @env.exit(2)
+      }
+    }
+    let template_text = match read_file(paths[1]) {
+      Some(text) => text
+      None => {
+        println("读不到文件：" + paths[1])
+        @env.exit(2)
+      }
+    }
+    (env_text, template_text)
+  } else {
+    println(USAGE)
+    @env.exit(2)
+  }
+  let diagnostics = @report.audit(env_text, template_text)
   if use_json {
     println(@report.render_json(diagnostics))
   } else {

@@ -1,6 +1,9 @@
 import {
   "a2501016289-afk/envguard-mbt/report",
   "moonbitlang/core/env",
+  "moonbitlang/core/async/fs",
 }
+
+supported_targets = "-all+native"
 
 pkgtype(kind: "executable")
