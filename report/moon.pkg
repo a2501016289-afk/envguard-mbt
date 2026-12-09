@@ -1,0 +1,8 @@
+import {
+  "a2501016289-afk/envguard-mbt/parser",
+  "a2501016289-afk/envguard-mbt/rules",
+}
+
+import {
+  "moonbitlang/core/test",
+} for "wbtest"

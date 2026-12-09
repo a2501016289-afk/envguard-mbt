@@ -1,0 +1,6 @@
+import {
+  "a2501016289-afk/envguard-mbt/report",
+  "moonbitlang/core/env",
+}
+
+pkgtype(kind: "executable")
