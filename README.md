@@ -13,22 +13,26 @@
 需要 MoonBit 工具链（`moon` 命令）。安装方式见 [MoonBit 官网下载页](https://www.moonbitlang.com/download)。
 
 ```bash
-# 运行内置示例：一份故意写错的配置（退出码 1）
+# 检查你自己的真实文件：第一个参数是 .env，第二个是模板
+moon run cmd/main -- .env .env.example
+moon run cmd/main -- .env .env.example --json   # JSON 报告，适合 CI
+
+# 从现有 .env 生成脱敏模板（只保留键名，值全是占位符）
+moon run cmd/main -- --gen-template .env > .env.example
+
+# 内置示例演示：一份故意写错的配置（退出码 1）
 moon run cmd/main
-
-# 运行修正后的示例（退出码 0）
+# 修正后的示例（退出码 0）
 moon run cmd/main -- --fixed
-
-# 输出 JSON 报告
-moon run cmd/main -- --json
-moon run cmd/main -- --fixed --json
 
 # 类型检查与测试
 moon check
 moon test
 ```
 
-示例文件在 `examples/` 目录：`.env.example` 是模板，`broken.env` 是故意写错的配置，`fixed.env` 是修正后的配置，全部为虚构值。`cmd/main` 内嵌了与 `examples/` 相同的内容，所以一条命令即可复现下面的输出。
+退出码：`0` 检查通过，`1` 检查未通过，`2` 用法或读文件错误。CI 集成示例见 `docs/ci.md` 与 `.github/workflows/ci.yml`。
+
+示例文件在 `examples/` 目录：`.env.example` 是模板，`broken.env` 是故意写错的配置，`fixed.env` 是修正后的配置，全部为虚构值。可以直接用真实文件路径审计它们：`moon run cmd/main -- examples/broken.env examples/.env.example`；不带路径时运行内嵌的同一份示例。
 
 ### 示例输出（broken）
 
@@ -90,8 +94,9 @@ EnvGuard-MBT 配置体检报告
 | ENV107 | 提示 | 密钥类键已设置（只显示掩码与长度，提醒不要提交/截图） |
 | ENV108 | 警告 | 无引号值里包含空格 |
 | ENV109 | 警告 | 键名不是全大写下划线风格 |
+| ENV110 | 警告 | 值本身像真实凭据（`sk-`、`ghp_`、`github_pat_`、`AKIA…`、`xoxb-`、PEM 私钥等前缀格式），即使键名普通也报警，只显示掩码与长度 |
 
-密钥类键的判定：键名包含 `KEY`、`TOKEN`、`SECRET`、`PASSWORD`、`PASSWD`、`PRIVATE` 或 `CREDENTIAL`（不区分大小写）。
+密钥类键的判定：键名包含 `KEY`、`TOKEN`、`SECRET`、`PASSWORD`、`PASSWD`、`PRIVATE` 或 `CREDENTIAL`（不区分大小写）。ENV110 不看键名、看值的格式：匹配已知服务商凭据前缀且余下部分像令牌时报警。
 
 ## 架构
 
@@ -99,8 +104,8 @@ EnvGuard-MBT 配置体检报告
 
 - `parser/` — dotenv 子集解析：空行、`#` 注释、可选 `export` 前缀、`KEY=VALUE`、单/双引号值（双引号支持 `\n` `\t` `\"` `\\` 转义）、行内注释；保留行号与顺序，坏行给出诊断而不是整份失败。
 - `rules/` — 对比模板与值检查：缺失/多余/重复/空值/占位符/密钥卫生/格式建议；提供 `mask_value` 掩码函数。
-- `report/` — 中文文本报告、JSON 报告，以及一键入口 `audit(env_text, template_text)`。
-- `cmd/main/` — 薄入口，只负责选择示例与输出格式；检查未通过时退出码为 1。
+- `report/` — 中文文本报告、JSON 报告、一键入口 `audit(env_text, template_text)`，以及脱敏模板生成 `generate_template(env_text)`。
+- `cmd/main/` — 薄入口：用标准库 `moonbitlang/core/async/fs` 读取真实文件路径，或运行内置示例；支持 `--json`、`--gen-template`、`--fixed`、`--help`。
 
 只使用 MoonBit 标准库，无第三方依赖。原创实现，未移植任何现有 dotenv 库代码。
 
@@ -110,12 +115,12 @@ EnvGuard-MBT 配置体检报告
 moon test
 ```
 
-43 个测试覆盖解析（引号、转义、注释、CRLF、坏行诊断）、每条规则、掩码不泄露、JSON 结构与示例端到端结果。验证记录见 `docs/verification.md`。
+50 个测试覆盖解析（引号、转义、注释、CRLF、坏行诊断）、每条规则（含 ENV110 凭据特征识别）、掩码不泄露、脱敏模板生成、JSON 结构与示例端到端结果。验证记录见 `docs/verification.md`。
 
 ## 已知限制
 
 - 只支持上文写明的 dotenv 子集，不兼容全部方言：多行值、`${...}` 变量展开不做求值（会给出 ENV005 警告），单引号内不处理转义。
-- MVP 的 `cmd/main` 运行内置示例，不直接读取任意文件路径；核心库 API `audit` 接受文本，文件读取入口计划在后续版本补上。
+- `cmd/main` 文件读取走标准库 async fs，当前只支持 native 目标；核心库 API `audit` 仍接受文本，可在其他目标复用。
 - 占位符与密钥判定是启发式规则，可能有误报/漏报；它不联网校验密钥真伪，也不做加密存储。
 - 工具只报告问题，不会自动修改你的 `.env`。
 

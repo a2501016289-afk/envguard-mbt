@@ -60,3 +60,39 @@ json exit=0
 ```
 
 结论：moon check、moon fmt --check、moon test（43/43）全部通过；broken 示例退出码 1，fixed 示例退出码 0，JSON 输出结构正常，报告未出现任何样例密钥原文。
+
+## 增量验证：真实文件读取 / ENV110 / 脱敏模板 / CI
+
+验证日期：2026-12-10（Asia/Shanghai），工具链同上（moon 0.1.20261207）。
+文件读取使用标准库 `moonbitlang/core/async/fs` 的 `@fs.read_text`
+（native 目标），未引入第三方依赖。
+
+```text
+moon check        -> Finished, 0 errors
+moon fmt --check  -> Finished, exit=0
+moon test         -> Total tests: 50, passed: 50, failed: 0
+  （原 43 + 新增 7：ENV110 特征识别 4、脱敏模板 2、端到端 1）
+
+moon run cmd/main -- examples/broken.env examples/.env.example
+  -> 错误 6 · 警告 5，exit=1（与内置示例输出一致）
+moon run cmd/main -- examples/fixed.env examples/.env.example --json
+  -> {"passed":true,...}，exit=0
+moon run cmd/main -- --gen-template examples/fixed.env
+  -> 输出只含键名与占位符的模板，exit=0
+moon run cmd/main -- no-such.env examples/.env.example
+  -> 读不到文件：no-such.env，exit=2
+moon run cmd/main -- only-one.env   -> 用法提示，exit=2
+moon run cmd/main -- --bogus        -> 未知参数提示，exit=2
+moon run cmd/main -- --help         -> 用法说明，exit=0
+moon run cmd/main / --fixed         -> 内置演示保持不变，exit=1 / 0
+
+ENV110 实测：AUTH_VALUE=ghp_FAKEFAKEFAKEFAKE0000（虚构值）
+  -> [警告] ENV110 第1行 AUTH_VALUE：值看起来像真实凭据
+     （GitHub 个人访问令牌）********（长度 24），exit=1
+  -> 文本与 JSON 报告均未出现该虚构值原文
+```
+
+CI：新增 `.github/workflows/ci.yml`（官方脚本装工具链，
+跑 check/fmt/test，并用真实路径审计 examples 断言退出码）
+与 `docs/ci.md`；workflow 本身未在 GitHub 上实际运行，
+其命令均已在本地逐条验证。
