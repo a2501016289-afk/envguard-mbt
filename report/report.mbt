@@ -153,6 +153,39 @@ pub fn render_json(diagnostics : Array[@parser.Diagnostic]) -> String {
 }
 
 ///|
+/// Generate a shareable `.env.example` template from `.env` text:
+/// keeps each key once (first occurrence, original order) and
+/// replaces every value with a placeholder, so no real value --
+/// secret or otherwise -- can leak into the template.
+pub fn generate_template(env_text : String) -> String {
+  let result = @parser.parse(env_text)
+  let sb = StringBuilder::StringBuilder()
+  sb.write_string(
+    "# 由 EnvGuard-MBT 生成的脱敏模板：只保留键名，值请自行填写\n",
+  )
+  let seen : Array[String] = []
+  for e in result.entries {
+    let mut dup = false
+    for k in seen {
+      if k == e.key {
+        dup = true
+      }
+    }
+    if dup {
+      continue
+    }
+    seen.push(e.key)
+    sb.write_string(e.key)
+    if @rules.is_secret_key(e.key) {
+      sb.write_string("=your_" + e.key.to_lower() + "_here\n")
+    } else {
+      sb.write_string("=<" + e.key.to_lower() + ">\n")
+    }
+  }
+  sb.to_string()
+}
+
+///|
 /// One-call audit: parse `.env` text and `.env.example` text, then
 /// run all rules. Parse diagnostics from both files are included
 /// (template parse problems are prefixed in the message).

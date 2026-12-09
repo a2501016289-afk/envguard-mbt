@@ -106,3 +106,38 @@ test "template parse problems are reported" {
   }
   assert_true(found)
 }
+
+///|
+test "generate_template keeps keys, drops every value" {
+  let env = "APP_NAME=demo\nAPI_KEY=fake-demo-key-0123456789\nAPP_NAME=again\nDEBUG=false\n"
+  let tpl = generate_template(env)
+  assert_true(tpl.contains("APP_NAME=<app_name>"))
+  assert_true(tpl.contains("API_KEY=your_api_key_here"))
+  assert_true(tpl.contains("DEBUG=<debug>"))
+  assert_false(tpl.contains("fake-demo-key"))
+  assert_false(tpl.contains("demo\n"))
+  // Duplicate key appears once.
+  let mut count = 0
+  for line in tpl.split("\n") {
+    if line.has_prefix("APP_NAME=") {
+      count += 1
+    }
+  }
+  @test.assert_eq(count, 1)
+}
+
+///|
+test "generate_template output audits as placeholders" {
+  let tpl = generate_template(FIXED)
+  let diags = audit(FIXED, tpl)
+  assert_true(passed(diags))
+  assert_false(tpl.contains("fake-demo-key"))
+}
+
+///|
+test "audit flags credential-shaped value under plain key" {
+  let diags = audit("AUTH_VALUE=ghp_FAKEFAKEFAKEFAKE0000\n", "AUTH_VALUE=x\n")
+  assert_true(has_code(diags, "ENV110"))
+  assert_false(render_text(diags).contains("FAKE"))
+  assert_false(render_json(diags).contains("FAKE"))
+}

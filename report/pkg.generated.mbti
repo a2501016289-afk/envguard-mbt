@@ -10,6 +10,8 @@ pub fn audit(String, String) -> Array[@parser.Diagnostic]
 
 pub fn count_by_severity(Array[@parser.Diagnostic]) -> (Int32, Int32, Int32)
 
+pub fn generate_template(String) -> String
+
 pub fn json_escape(String) -> String
 
 pub fn passed(Array[@parser.Diagnostic]) -> Bool
