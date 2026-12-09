@@ -21,15 +21,33 @@ pub fn mask_value(value : String) -> String {
 
 ///|
 /// Heuristic: does this key name look like it holds a secret?
+/// Matching is per underscore-separated segment so short keywords
+/// do not fire inside unrelated words: AUTH_TOKEN and JWT_SECRET
+/// match, AUTHOR and MONKEY do not. Longer keywords may appear
+/// inside a segment (e.g. APITOKEN), short ones must be a whole
+/// segment (optionally pluralised).
 pub fn is_secret_key(key : String) -> Bool {
-  let upper = key.to_upper()
-  upper.contains("KEY") ||
-  upper.contains("TOKEN") ||
-  upper.contains("SECRET") ||
-  upper.contains("PASSWORD") ||
-  upper.contains("PASSWD") ||
-  upper.contains("PRIVATE") ||
-  upper.contains("CREDENTIAL")
+  let exact = [
+    "KEY", "AUTH", "JWT", "CERT", "DSN", "TOKEN", "SECRET", "PASSWORD", "PASSWD",
+    "PRIVATE", "CREDENTIAL", "COOKIE", "SIGNING", "WEBHOOK",
+  ]
+  let contained = [
+    "TOKEN", "SECRET", "PASSWORD", "PASSWD", "PRIVATE", "CREDENTIAL", "COOKIE", "SIGNING",
+    "WEBHOOK",
+  ]
+  for segment in key.to_upper().split("_") {
+    for keyword in exact {
+      if segment == keyword || segment == keyword + "S" {
+        return true
+      }
+    }
+    for keyword in contained {
+      if segment.contains(keyword) {
+        return true
+      }
+    }
+  }
+  false
 }
 
 ///|
@@ -95,6 +113,76 @@ fn suffix_is_token_like(value : String, prefix_len : Int32) -> Bool {
 }
 
 ///|
+fn index_of_substring(value : String, needle : String) -> Int32 {
+  let v = value.to_array()
+  let n = needle.to_array()
+  if n.length() == 0 || v.length() < n.length() {
+    return -1
+  }
+  for i in 0..<=(v.length() - n.length()) {
+    let mut matched = true
+    for j in 0..<n.length() {
+      if v[i + j] != n[j] {
+        matched = false
+      }
+    }
+    if matched {
+      return i
+    }
+  }
+  -1
+}
+
+///|
+/// Detect a connection string with a plaintext password, e.g.
+/// `postgres://user:realpassword@host/db`. Placeholder passwords
+/// (changeme, your_password, <...>) do not count.
+fn has_connection_password(value : String) -> Bool {
+  let scheme_end = index_of_substring(value, "://")
+  if scheme_end < 0 {
+    return false
+  }
+  let chars = value.to_array()
+  // Authority runs until the first path/query/fragment delimiter.
+  let mut authority_end = chars.length()
+  for i in (scheme_end + 3)..<chars.length() {
+    let c = chars[i]
+    if (c == '/' || c == '?' || c == '#') && authority_end == chars.length() {
+      authority_end = i
+    }
+  }
+  // Userinfo is everything before the last '@' in the authority.
+  let mut at = -1
+  for i in (scheme_end + 3)..<authority_end {
+    if chars[i] == '@' {
+      at = i
+    }
+  }
+  if at < 0 {
+    return false
+  }
+  let mut colon = -1
+  for i in (scheme_end + 3)..<at {
+    if chars[i] == ':' && colon < 0 {
+      colon = i
+    }
+  }
+  if colon < 0 || colon + 1 >= at {
+    return false
+  }
+  let password_chars : Array[Char] = []
+  for i in (colon + 1)..<at {
+    password_chars.push(chars[i])
+  }
+  let sb = StringBuilder::StringBuilder()
+  for c in password_chars {
+    sb.write_char(c)
+  }
+  let password = sb.to_string()
+  !is_placeholder(password) && password.to_array().length() >= 4
+}
+
+///|
 /// Recognise values that look like real credentials by their format,
 /// regardless of the key name. Returns a human-readable credential
 /// kind, or None. Only well-known provider prefixes are matched and
@@ -123,9 +211,11 @@ pub fn secret_value_kind(value : String) -> String? {
       return Some(kind)
     }
   }
-  // AWS access key id: AKIA followed by 16 upper-case/digit chars.
+  // AWS access key id: AKIA (long-term) or ASIA (temporary)
+  // followed by 16 upper-case/digit chars.
   let chars = value.to_array()
-  if chars.length() == 20 && starts_with(value, "AKIA") {
+  if chars.length() == 20 &&
+    (starts_with(value, "AKIA") || starts_with(value, "ASIA")) {
     let mut ok = true
     for i in 4..<20 {
       let c = chars[i]
@@ -139,6 +229,9 @@ pub fn secret_value_kind(value : String) -> String? {
   }
   if starts_with(value, "-----BEGIN") && value.contains("PRIVATE KEY-----") {
     return Some("PEM 私钥")
+  }
+  if has_connection_password(value) {
+    return Some("连接串明文密码")
   }
   None
 }
@@ -174,6 +267,29 @@ pub fn check(
 ) -> Array[@parser.Diagnostic] {
   let out : Array[@parser.Diagnostic] = []
 
+  // ENV111: the template itself contains a credential-shaped
+  // value. .env.example is meant to be committed, so a real
+  // secret pasted into it leaks to everyone with repo access.
+  for t in template_entries {
+    match secret_value_kind(t.value) {
+      Some(kind) =>
+        out.push(
+          diag(
+            "ENV111",
+            "error",
+            t.line,
+            t.key,
+            "模板文件里疑似包含真实凭据（" +
+            kind +
+            "）" +
+            mask_value(t.value),
+            "立刻把模板里的值换成占位符；如果已经提交到仓库，按已泄露处理并轮换该凭据",
+          ),
+        )
+      None => ()
+    }
+  }
+
   // ENV101: key declared in the template but missing in .env.
   for t in template_entries {
     match find_entry(env_entries, t.key) {
@@ -195,10 +311,22 @@ pub fn check(
   }
 
   // ENV102: key present in .env but not declared in the template.
+  // Report each extra key once; repeats are ENV103's job.
+  let reported_extra : Array[String] = []
   for e in env_entries {
+    let mut already = false
+    for k in reported_extra {
+      if k == e.key {
+        already = true
+      }
+    }
+    if already {
+      continue
+    }
     match find_entry(template_entries, e.key) {
       Some(_) => ()
-      None =>
+      None => {
+        reported_extra.push(e.key)
         out.push(
           diag(
             "ENV102",
@@ -209,6 +337,7 @@ pub fn check(
             "如果这是必需配置，把它加进 .env.example（只写占位符）；否则删掉",
           ),
         )
+      }
     }
   }
 

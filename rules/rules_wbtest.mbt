@@ -163,3 +163,113 @@ test "ENV110 replaces ENV107 for credential-shaped secret" {
   ])
   @test.assert_eq(codes(diags), ["ENV110"])
 }
+
+///|
+test "template containing real credential is ENV111 error and masked" {
+  let v = "ghp_FAKEFAKEFAKEFAKE0000"
+  let diags = check([entry("PLAIN_VALUE", "hello-world", 1)], [
+    entry("PLAIN_VALUE", v, 3),
+  ])
+  @test.assert_eq(codes(diags), ["ENV111"])
+  @test.assert_eq(diags[0].severity, "error")
+  @test.assert_eq(diags[0].line, 3)
+  assert_false(diags[0].message.contains(v))
+  assert_false(diags[0].message.contains("FAKE"))
+}
+
+///|
+test "template with placeholder values has no ENV111" {
+  let diags = check([entry("API_KEY", "fake-demo-key-0123456789", 1)], [
+    entry("API_KEY", "your_api_key", 1),
+  ])
+  assert_false(codes(diags).contains("ENV111"))
+}
+
+///|
+test "template connection string with password is ENV111" {
+  let diags = check([entry("DATABASE_URL", "postgres://localhost/db", 1)], [
+    entry("DATABASE_URL", "postgres://app:FAKEpass1234@db.internal/app", 1),
+  ])
+  @test.assert_eq(codes(diags), ["ENV111"])
+  assert_false(diags[0].message.contains("FAKEpass"))
+  assert_false(diags[0].message.contains("db.internal"))
+}
+
+///|
+test "repeated extra key reports ENV102 once, ENV103 for repeat" {
+  let diags = check(
+    [entry("EXTRA", "1", 1), entry("EXTRA", "2", 2), entry("EXTRA", "3", 3)],
+    [],
+  )
+  let mut env102 = 0
+  let mut env103 = 0
+  for d in diags {
+    if d.code == "ENV102" {
+      env102 += 1
+    }
+    if d.code == "ENV103" {
+      env103 += 1
+    }
+  }
+  @test.assert_eq(env102, 1)
+  @test.assert_eq(env103, 2)
+}
+
+///|
+test "is_secret_key new keywords match whole segments" {
+  assert_true(is_secret_key("AUTH_TOKEN"))
+  assert_true(is_secret_key("JWT_SECRET"))
+  assert_true(is_secret_key("SESSION_COOKIE"))
+  assert_true(is_secret_key("TLS_CERT"))
+  assert_true(is_secret_key("SIGNING_KEY"))
+  assert_true(is_secret_key("WEBHOOK_URL"))
+  assert_true(is_secret_key("DATABASE_DSN"))
+  assert_true(is_secret_key("AUTH"))
+}
+
+///|
+test "is_secret_key short keywords do not match inside words" {
+  assert_false(is_secret_key("AUTHOR"))
+  assert_false(is_secret_key("AUTHOR_NAME"))
+  assert_false(is_secret_key("MONKEY"))
+  assert_false(is_secret_key("CERTIFICATE_URL"))
+}
+
+///|
+test "connection string plaintext password is ENV110 and masked" {
+  let v = "postgres://app:FAKEpass1234@db.internal:5432/app"
+  let diags = check([entry("DATABASE_URL", v, 1)], [
+    entry("DATABASE_URL", "x", 1),
+  ])
+  @test.assert_eq(codes(diags), ["ENV110"])
+  assert_false(diags[0].message.contains("FAKEpass"))
+  assert_false(diags[0].message.contains("db.internal"))
+}
+
+///|
+test "connection string placeholder password is not ENV110" {
+  assert_true(
+    secret_value_kind("postgres://app:changeme@localhost/app") is None,
+  )
+  assert_true(
+    secret_value_kind("postgres://app:your_password@localhost/app") is None,
+  )
+  assert_true(secret_value_kind("postgres://localhost:5432/app") is None)
+  assert_true(secret_value_kind("https://example.com:8080/path") is None)
+}
+
+///|
+test "ASIA temporary AWS key is ENV110" {
+  let diags = check([entry("CLOUD_ID", "ASIAFAKEFAKEFAKE0000", 1)], [
+    entry("CLOUD_ID", "x", 1),
+  ])
+  @test.assert_eq(codes(diags), ["ENV110"])
+}
+
+///|
+test "gho_ token is ENV110" {
+  let diags = check([entry("PLAIN", "gho_FAKEFAKEFAKEFAKE0000", 1)], [
+    entry("PLAIN", "x", 1),
+  ])
+  @test.assert_eq(codes(diags), ["ENV110"])
+}
