@@ -273,3 +273,65 @@ test "gho_ token is ENV110" {
   ])
   @test.assert_eq(codes(diags), ["ENV110"])
 }
+
+///|
+test "reused secret value across keys is ENV112 and masked" {
+  let secret = "fake-shared-secret-0123456789"
+  let diags = check(
+    [entry("API_KEY", secret, 1), entry("SESSION_SECRET", secret, 2)],
+    [entry("API_KEY", "x", 1), entry("SESSION_SECRET", "x", 2)],
+  )
+  let mut env112 = 0
+  for d in diags {
+    if d.code == "ENV112" {
+      env112 += 1
+      assert_false(d.message.contains(secret))
+      assert_true(d.message.contains("API_KEY"))
+    }
+  }
+  @test.assert_eq(env112, 1)
+}
+
+///|
+test "different secrets and reused non-secrets are not ENV112" {
+  let diags = check(
+    [
+      entry("API_KEY", "fake-secret-aaaa-0123456789", 1),
+      entry("SESSION_SECRET", "fake-secret-bbbb-0123456789", 2),
+      entry("APP_NAME", "same-value-here", 3),
+      entry("APP_TITLE", "same-value-here", 4),
+    ],
+    [
+      entry("API_KEY", "x", 1),
+      entry("SESSION_SECRET", "x", 2),
+      entry("APP_NAME", "x", 3),
+      entry("APP_TITLE", "x", 4),
+    ],
+  )
+  for d in diags {
+    assert_false(d.code == "ENV112")
+  }
+}
+
+///|
+test "plain http to remote host is ENV113" {
+  let diags = check([entry("API_BASE_URL", "http://api.example.com/v1", 1)], [
+    entry("API_BASE_URL", "x", 1),
+  ])
+  @test.assert_eq(codes(diags), ["ENV113"])
+  assert_true(is_insecure_http_url("http://203.0.113.10:8080/hook"))
+  assert_true(is_insecure_http_url("HTTP://Example.COM/path"))
+}
+
+///|
+test "https and local http are not ENV113" {
+  assert_false(is_insecure_http_url("https://api.example.com/v1"))
+  assert_false(is_insecure_http_url("http://localhost:3000/callback"))
+  assert_false(is_insecure_http_url("http://127.0.0.1:8080/"))
+  assert_false(is_insecure_http_url("http://devbox.local:3000/"))
+  assert_false(is_insecure_http_url("postgres://localhost/app"))
+  let diags = check([entry("CALLBACK_URL", "http://localhost:3000/cb", 1)], [
+    entry("CALLBACK_URL", "x", 1),
+  ])
+  @test.assert_eq(diags.length(), 0)
+}

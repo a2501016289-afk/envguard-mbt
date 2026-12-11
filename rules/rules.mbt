@@ -237,6 +237,57 @@ pub fn secret_value_kind(value : String) -> String? {
 }
 
 ///|
+/// True when a value is a plain-http URL to a non-local host.
+/// Credentials or tokens sent to such an endpoint travel in
+/// clear text. Local development hosts are exempt.
+pub fn is_insecure_http_url(value : String) -> Bool {
+  let lower = value.to_lower()
+  if !starts_with(lower, "http://") {
+    return false
+  }
+  let rest = lower.to_array()
+  // Host runs from after "http://" to the first delimiter.
+  let sb = StringBuilder::StringBuilder()
+  for i in 7..<rest.length() {
+    let c = rest[i]
+    if c == '/' || c == '?' || c == '#' {
+      break
+    }
+    sb.write_char(c)
+  }
+  let authority = sb.to_string()
+  // Strip userinfo and port for the local-host comparison.
+  let mut host = authority
+  let at = index_of_substring(authority, "@")
+  if at >= 0 {
+    let chars = authority.to_array()
+    let hb = StringBuilder::StringBuilder()
+    for i in (at + 1)..<chars.length() {
+      hb.write_char(chars[i])
+    }
+    host = hb.to_string()
+  }
+  let colon = index_of_substring(host, ":")
+  if colon >= 0 && !starts_with(host, "[") {
+    let chars = host.to_array()
+    let hb = StringBuilder::StringBuilder()
+    for i in 0..<colon {
+      hb.write_char(chars[i])
+    }
+    host = hb.to_string()
+  }
+  !(host == "localhost" ||
+  host == "127.0.0.1" ||
+  host == "0.0.0.0" ||
+  host == "[::1]" ||
+  host == "::1" ||
+  (
+    index_of_substring(host, ".local") >= 0 &&
+    host.to_array().length() == index_of_substring(host, ".local") + 6
+  ))
+}
+
+///|
 fn diag(
   code : String,
   severity : String,
@@ -457,6 +508,59 @@ pub fn check(
           e.key,
           "键名不是全大写下划线风格",
           "改成 UPPER_SNAKE_CASE，并同步模板与代码里的引用",
+        ),
+      )
+    }
+
+    // ENV113: plain-http URL to a non-local host. Anything sent
+    // there (tokens, cookies, passwords) travels in clear text.
+    if is_insecure_http_url(e.value) {
+      out.push(
+        diag(
+          "ENV113",
+          "warning",
+          e.line,
+          e.key,
+          "值是明文 http 地址（非本地主机），传输内容不加密",
+          "生产环境改用 https；只有本地开发才用 http://localhost",
+        ),
+      )
+    }
+  }
+
+  // ENV112: the same secret value reused under two different
+  // secret-like keys. One leak then compromises both, and
+  // rotating one usually forgets the other. Values are only
+  // compared, never echoed.
+  for i in 0..<env_entries.length() {
+    let e = env_entries[i]
+    if !is_secret_key(e.key) ||
+      e.value.to_array().length() < 12 ||
+      is_placeholder(e.value) {
+      continue
+    }
+    let mut first_key = ""
+    for j in 0..<i {
+      let other = env_entries[j]
+      if other.key != e.key &&
+        other.value == e.value &&
+        is_secret_key(other.key) &&
+        first_key == "" {
+        first_key = other.key
+      }
+    }
+    if first_key != "" {
+      out.push(
+        diag(
+          "ENV112",
+          "warning",
+          e.line,
+          e.key,
+          "与 " +
+          first_key +
+          " 使用了相同的密钥值 " +
+          mask_value(e.value),
+          "每个用途生成独立密钥；复用会让一次泄露同时危及两处，轮换时也容易漏改",
         ),
       )
     }

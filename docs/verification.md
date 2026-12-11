@@ -137,3 +137,18 @@ moon build --target native -> Finished, exit=0
 
 注：`.github/workflows/ci.yml` 本地保留；GitHub App 无 workflows
 写权限，未推送该文件。
+
+## 增量验证：ENV112 密钥复用 / ENV113 明文 http
+
+验证日期：2026-12-11（Asia/Shanghai），工具链同上（moon 0.1.20261207）。
+初审通过后的迭代：新增 ENV112（两个不同密钥类键共用同一密钥值时
+警告，值只比较不回显）与 ENV113（非本地主机的明文 http:// 地址
+警告，localhost/127.0.0.1/.local 豁免），README 规则表同步，
+新增 docs/acceptance-checklist.md 验收自查清单。
+
+```text
+moon check        -> Finished, exit=0
+moon fmt --check  -> Finished, exit=0
+moon test         -> Total tests: 89, passed: 89, failed: 0
+  （原 85 + 新增 4：ENV112 复用/不误报 2、ENV113 命中/豁免 2）
+```

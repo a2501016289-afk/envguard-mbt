@@ -99,6 +99,8 @@ EnvGuard-MBT 配置体检报告
 | ENV109 | 警告 | 键名不是全大写下划线风格 |
 | ENV110 | 警告 | 值本身像真实凭据（`sk-`、`ghp_`、`gho_`、`github_pat_`、`AKIA…`/`ASIA…`、`xoxb-`、PEM 私钥、连接串明文密码等格式），即使键名普通也报警，只显示掩码与长度 |
 | ENV111 | 错误 | 模板 `.env.example` 本身疑似包含真实凭据（同 ENV110 的指纹识别），模板是要提交到仓库的，命中即阻断，只显示掩码与长度 |
+| ENV112 | 警告 | 两个不同的密钥类键使用了相同的密钥值，一次泄露同时危及两处，只显示掩码与长度 |
+| ENV113 | 警告 | 值是明文 `http://` 地址且主机非本地（localhost/127.0.0.1/`.local` 除外），传输内容不加密 |
 
 密钥类键的判定：按下划线分段匹配 `KEY`、`AUTH`、`JWT`、`CERT`、`DSN`、`TOKEN`、`SECRET`、`PASSWORD`、`PASSWD`、`PRIVATE`、`CREDENTIAL`、`COOKIE`、`SIGNING`、`WEBHOOK`（不区分大小写），短关键词须是完整分段，所以 `AUTHOR`、`MONKEY` 不会误报。ENV110/ENV111 不看键名、看值的格式：匹配已知服务商凭据前缀、连接串明文密码等指纹时报警。
 
@@ -119,7 +121,7 @@ EnvGuard-MBT 配置体检报告
 moon test
 ```
 
-85 个测试覆盖解析（引号、转义、注释、CRLF、BOM、空文件、坏行诊断）、每条规则（含 ENV110 凭据指纹与连接串密码、ENV111 模板防泄密、ENV102 去重）、掩码不泄露、脱敏模板生成防泄露、JSON 结构、CLI 参数解析与示例端到端结果。验证记录见 `docs/verification.md`。
+89 个测试覆盖解析（引号、转义、注释、CRLF、BOM、空文件、坏行诊断）、每条规则（含 ENV110 凭据指纹与连接串密码、ENV111 模板防泄密、ENV112 密钥复用、ENV113 明文 http、ENV102 去重）、掩码不泄露、脱敏模板生成防泄露、JSON 结构、CLI 参数解析与示例端到端结果。验证记录见 `docs/verification.md`。
 
 ## 已知限制
 
