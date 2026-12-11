@@ -152,3 +152,20 @@ moon fmt --check  -> Finished, exit=0
 moon test         -> Total tests: 89, passed: 89, failed: 0
   （原 85 + 新增 4：ENV112 复用/不误报 2、ENV113 命中/豁免 2）
 ```
+
+## 增量验证：--allow-warnings 结论一致性
+
+验证日期：2026-12-11（Asia/Shanghai）。修复纯警告输入在
+--allow-warnings 下退出码为 0、但文本结论与 JSON passed 仍为
+未通过的不一致：新增 passed_with / render_text_with /
+render_json_with，CLI 退出码、文本结论、JSON passed 三者统一；
+警告明细保留，默认模式纯警告仍退出 1，有错误时宽松模式也退出 1。
+
+```text
+moon check        -> Finished, exit=0
+moon fmt --check  -> Finished, exit=0
+moon test         -> Total tests: 91, passed: 91, failed: 0
+  （原 89 + 新增 2：纯警告宽松通过、含错误宽松仍失败）
+CLI 冒烟：纯警告 --allow-warnings 文本通过 exit=0；
+  --json --allow-warnings passed:true exit=0；默认模式 exit=1
+```

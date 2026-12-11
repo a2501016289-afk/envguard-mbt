@@ -288,12 +288,11 @@ async fn main {
   }
   let diagnostics = @report.audit(env_text, template_text)
   if action.json {
-    println(@report.render_json(diagnostics))
+    println(@report.render_json_with(diagnostics, action.allow_warnings))
   } else {
-    println(@report.render_text(diagnostics))
+    println(@report.render_text_with(diagnostics, action.allow_warnings))
   }
-  let (errors, warnings, _) = @report.count_by_severity(diagnostics)
-  let ok = errors == 0 && (action.allow_warnings || warnings == 0)
+  let ok = @report.passed_with(diagnostics, action.allow_warnings)
   if !ok {
     @env.exit(1)
   }

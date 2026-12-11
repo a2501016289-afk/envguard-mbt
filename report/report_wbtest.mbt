@@ -212,3 +212,51 @@ test "audit empty and comment-only files pass" {
   assert_true(passed(audit("", "")))
   assert_true(passed(audit("# nothing here\n", "# template\n")))
 }
+
+///|
+test "allow-warnings: warning-only passes in text and json" {
+  let diags : Array[@parser.Diagnostic] = [
+    {
+      code: "ENV113",
+      severity: "warning",
+      line: 1,
+      key: "API_URL",
+      message: "明文 http",
+      suggestion: "改用 https",
+    },
+  ]
+  assert_false(passed(diags))
+  assert_true(passed_with(diags, true))
+  let text = render_text_with(diags, true)
+  assert_true(text.contains("检查通过"))
+  assert_true(text.contains("ENV113"))
+  let json = render_json_with(diags, true)
+  assert_true(json.contains("\"passed\":true"))
+  assert_true(json.contains("\"warnings\":1"))
+  assert_true(json.contains("ENV113"))
+}
+
+///|
+test "allow-warnings: errors still fail in text and json" {
+  let diags : Array[@parser.Diagnostic] = [
+    {
+      code: "ENV113",
+      severity: "warning",
+      line: 1,
+      key: "API_URL",
+      message: "明文 http",
+      suggestion: "改用 https",
+    },
+    {
+      code: "ENV101",
+      severity: "error",
+      line: 2,
+      key: "API_KEY",
+      message: "缺少必填项",
+      suggestion: "补上",
+    },
+  ]
+  assert_false(passed_with(diags, true))
+  assert_true(render_text_with(diags, true).contains("检查未通过"))
+  assert_true(render_json_with(diags, true).contains("\"passed\":false"))
+}

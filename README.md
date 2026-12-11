@@ -121,7 +121,7 @@ EnvGuard-MBT 配置体检报告
 moon test
 ```
 
-89 个测试覆盖解析（引号、转义、注释、CRLF、BOM、空文件、坏行诊断）、每条规则（含 ENV110 凭据指纹与连接串密码、ENV111 模板防泄密、ENV112 密钥复用、ENV113 明文 http、ENV102 去重）、掩码不泄露、脱敏模板生成防泄露、JSON 结构、CLI 参数解析与示例端到端结果。验证记录见 `docs/verification.md`。
+91 个测试覆盖解析（引号、转义、注释、CRLF、BOM、空文件、坏行诊断）、每条规则（含 ENV110 凭据指纹与连接串密码、ENV111 模板防泄密、ENV112 密钥复用、ENV113 明文 http、ENV102 去重）、掩码不泄露、脱敏模板生成防泄露、JSON 结构、CLI 参数解析与示例端到端结果。验证记录见 `docs/verification.md`。
 
 ## 已知限制
 

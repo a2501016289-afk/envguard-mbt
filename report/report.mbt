@@ -29,8 +29,19 @@ pub fn count_by_severity(
 /// True when there is nothing that should block submission:
 /// no errors and no warnings (info reminders are allowed).
 pub fn passed(diagnostics : Array[@parser.Diagnostic]) -> Bool {
+  passed_with(diagnostics, false)
+}
+
+///|
+/// Like `passed`, but when `allow_warnings` is true warnings do
+/// not block: only errors fail. This keeps the CLI exit code, the
+/// text verdict and the JSON `passed` field in agreement.
+pub fn passed_with(
+  diagnostics : Array[@parser.Diagnostic],
+  allow_warnings : Bool,
+) -> Bool {
   let (errors, warnings, _) = count_by_severity(diagnostics)
-  errors == 0 && warnings == 0
+  errors == 0 && (allow_warnings || warnings == 0)
 }
 
 ///|
@@ -48,6 +59,16 @@ fn severity_label(severity : String) -> String {
 /// Human-readable Chinese report. Never contains raw config values
 /// because diagnostics themselves never carry them.
 pub fn render_text(diagnostics : Array[@parser.Diagnostic]) -> String {
+  render_text_with(diagnostics, false)
+}
+
+///|
+/// Text report whose final verdict honours `allow_warnings`:
+/// warnings are still listed, but the verdict says passed.
+pub fn render_text_with(
+  diagnostics : Array[@parser.Diagnostic],
+  allow_warnings : Bool,
+) -> String {
   let sb = StringBuilder::StringBuilder()
   let (errors, warnings, infos) = count_by_severity(diagnostics)
   sb.write_string("EnvGuard-MBT 配置体检报告\n")
@@ -75,10 +96,16 @@ pub fn render_text(diagnostics : Array[@parser.Diagnostic]) -> String {
     sb.write_string("：" + d.message + "\n")
     sb.write_string("    建议：" + d.suggestion + "\n")
   }
-  if passed(diagnostics) {
-    sb.write_string(
-      "✅ 检查通过：只有提示项，没有错误和警告。\n",
-    )
+  if passed_with(diagnostics, allow_warnings) {
+    if warnings > 0 {
+      sb.write_string(
+        "✅ 检查通过（--allow-warnings）：只有警告，没有错误。\n",
+      )
+    } else {
+      sb.write_string(
+        "✅ 检查通过：只有提示项，没有错误和警告。\n",
+      )
+    }
   } else {
     sb.write_string(
       "❌ 检查未通过：请先处理上面的错误和警告。\n",
@@ -118,10 +145,26 @@ pub fn json_escape(s : String) -> String {
 /// Machine-readable JSON report:
 /// `{"schema_version":1,"passed":bool,"summary":{...},"diagnostics":[...]}`.
 pub fn render_json(diagnostics : Array[@parser.Diagnostic]) -> String {
+  render_json_with(diagnostics, false)
+}
+
+///|
+/// JSON report whose `passed` field honours `allow_warnings`;
+/// warning diagnostics are still included in full.
+pub fn render_json_with(
+  diagnostics : Array[@parser.Diagnostic],
+  allow_warnings : Bool,
+) -> String {
   let sb = StringBuilder::StringBuilder()
   let (errors, warnings, infos) = count_by_severity(diagnostics)
   sb.write_string("{\"schema_version\":1,\"passed\":")
-  sb.write_string(if passed(diagnostics) { "true" } else { "false" })
+  sb.write_string(
+    if passed_with(diagnostics, allow_warnings) {
+      "true"
+    } else {
+      "false"
+    },
+  )
   sb.write_string(",\"summary\":{\"errors\":")
   sb.write_string(errors.to_string())
   sb.write_string(",\"warnings\":")

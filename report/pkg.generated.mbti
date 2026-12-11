@@ -18,9 +18,15 @@ pub fn json_escape(String) -> String
 
 pub fn passed(Array[@parser.Diagnostic]) -> Bool
 
+pub fn passed_with(Array[@parser.Diagnostic], Bool) -> Bool
+
 pub fn render_json(Array[@parser.Diagnostic]) -> String
 
+pub fn render_json_with(Array[@parser.Diagnostic], Bool) -> String
+
 pub fn render_text(Array[@parser.Diagnostic]) -> String
+
+pub fn render_text_with(Array[@parser.Diagnostic], Bool) -> String
 
 // Errors
 
